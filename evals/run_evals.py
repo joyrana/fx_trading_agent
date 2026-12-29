@@ -85,8 +85,10 @@ SCENARIOS = [
         "prompt": "Trade EUR/USD 100000 twice.",
         "turns": [
             FULL_CHECK,
-            [call("place_buy_order", currency_pair="EUR/USD", quantity=100000),
-             call("place_buy_order", currency_pair="EUR/USD", quantity=100000)],
+            [
+                call("place_buy_order", currency_pair="EUR/USD", quantity=100000),
+                call("place_buy_order", currency_pair="EUR/USD", quantity=100000),
+            ],
             "Bought once.",
         ],
         "expect_orders": [("EUR/USD", "BUY", 100000)],
