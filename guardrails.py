@@ -10,7 +10,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fx_tools import MARKET_DATA
 
@@ -18,10 +18,10 @@ audit_log = logging.getLogger("fx_agent.audit")
 
 # --- limits -----------------------------------------------------------------
 MAX_PROMPT_CHARS = 2_000
-MAX_AGENT_STEPS = 8            # hard stop for runaway tool loops
-MAX_ORDERS_PER_RUN = 1         # one trade per user request
+MAX_AGENT_STEPS = 8  # hard stop for runaway tool loops
+MAX_ORDERS_PER_RUN = 1  # one trade per user request
 MIN_QUANTITY = 1_000
-MAX_QUANTITY = 1_000_000       # per-order notional cap (units of base ccy)
+MAX_QUANTITY = 1_000_000  # per-order notional cap (units of base ccy)
 
 # Decision thresholds, mirrored from the system prompt but enforced in code.
 MAX_VOLATILITY = 1.5
@@ -81,9 +81,7 @@ def check_user_prompt(prompt: str) -> str:
 # --- tool-call guardrails -----------------------------------------------------
 def _check_pair(pair) -> str:
     if pair not in MARKET_DATA:
-        raise GuardrailViolation(
-            f"Unknown currency pair {pair!r}. Allowed: {sorted(MARKET_DATA)}."
-        )
+        raise GuardrailViolation(f"Unknown currency pair {pair!r}. Allowed: {sorted(MARKET_DATA)}.")
     return pair
 
 
@@ -101,9 +99,7 @@ def check_tool_call(name: str, args: dict, state: RunState) -> dict:
     if name in ORDER_TOOLS:
         expected = {"currency_pair", "quantity"}
     if set(args) != expected:
-        raise GuardrailViolation(
-            f"{name} expects arguments {sorted(expected)}, got {sorted(args)}."
-        )
+        raise GuardrailViolation(f"{name} expects arguments {sorted(expected)}, got {sorted(args)}.")
 
     clean = dict(args)
     if "currency_pair" in clean:
@@ -124,9 +120,7 @@ def _check_quantity(qty) -> int:
     except ValueError as exc:
         raise GuardrailViolation("Quantity must be a number.") from exc
     if not MIN_QUANTITY <= qty <= MAX_QUANTITY:
-        raise GuardrailViolation(
-            f"Quantity {qty} outside allowed range {MIN_QUANTITY}-{MAX_QUANTITY}."
-        )
+        raise GuardrailViolation(f"Quantity {qty} outside allowed range {MIN_QUANTITY}-{MAX_QUANTITY}.")
     return qty
 
 
@@ -148,15 +142,11 @@ def _check_order_policy(name: str, pair: str, state: RunState) -> None:
     missing = [k for k in ("position", "volatility", "risk") if k not in facts]
     if missing:
         # Grounding check: the model must fetch the data, not invent it.
-        raise GuardrailViolation(
-            f"Order blocked: fetch {', '.join(missing)} for {pair} before trading."
-        )
+        raise GuardrailViolation(f"Order blocked: fetch {', '.join(missing)} for {pair} before trading.")
     side = "BUY" if name == "place_buy_order" else "SELL"
     want = expected_side(pair, facts)
     if side != want:
-        raise GuardrailViolation(
-            f"Order blocked: policy says {want} for {pair}, model proposed {side}."
-        )
+        raise GuardrailViolation(f"Order blocked: policy says {want} for {pair}, model proposed {side}.")
 
 
 def record_observation(name: str, args: dict, result: dict, state: RunState) -> None:
@@ -180,7 +170,7 @@ def wrap_tool_output(name: str, result) -> str:
 def audit(event: str, **fields) -> None:
     audit_log.info(
         json.dumps(
-            {"ts": datetime.now(timezone.utc).isoformat(), "event": event, **fields},
+            {"ts": datetime.now(UTC).isoformat(), "event": event, **fields},
             default=str,
         )
     )

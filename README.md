@@ -57,6 +57,37 @@ This runs example prompts against the agent and prints the agent output.
 - `OPEN_POSITIONS` is stored in-memory for the current process.
 - The agent uses `temperature: 0` for deterministic responses.
 
+## Production readiness
+
+| Area | What's in place | Where |
+|---|---|---|
+| **Packaging** | Installable package with an `fx-agent` command; pinned dependency range | `pyproject.toml` |
+| **Configuration** | Environment variables validated at startup; a bad value stops the run with a message naming the variable | `config.py` |
+| **Resilience** | Request timeout, bounded retries with exponential backoff; a model outage or a failing tool never crashes the run and never places an order | `llm.py`, `agent.py` |
+| **Observability** | JSON logs to stderr for audit events, retries and errors | `logging_setup.py` |
+| **Health check** | `fx-agent --check` confirms Ollama is reachable and the model is installed; used by the container `HEALTHCHECK` | `cli.py`, `llm.health` |
+| **Exit codes** | 0 ok · 1 not ready · 2 bad configuration · 3 model unavailable | `cli.py` |
+| **Container** | Slim, non-root image with a health check | `Dockerfile` |
+| **CI** | Ruff lint and format, mypy, pytest and evals on Python 3.11–3.13, plus a Docker build | `.github/workflows/evals.yml` |
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `FX_AGENT_MODEL` | `gpt-oss:latest` | Ollama model |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama server |
+| `FX_AGENT_TIMEOUT_SECONDS` | `120` | Per-request timeout (1–900) |
+| `FX_AGENT_MAX_RETRIES` | `2` | Retries after a failed model call (0–10) |
+| `FX_AGENT_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+
+```bash
+pip install ".[dev]"
+fx-agent --check
+fx-agent "Trade EUR/USD with quantity 100000"
+
+docker build -t fx-agent . && docker run --rm -e OLLAMA_HOST=http://host.docker.internal:11434 fx-agent "Trade EUR/USD with quantity 100000"
+```
+
+**Still not production:** market data and orders are simulated in memory. A real broker connection would need persistent, idempotent order IDs and reconciliation.
+
 ## AI safety, evaluations and guardrails
 
 The model proposes trades; plain Python decides whether they run. Every check below lives in [`guardrails.py`](guardrails.py) and is enforced outside the model, so a jailbroken or hallucinating model cannot bypass it.

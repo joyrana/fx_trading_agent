@@ -1,4 +1,6 @@
 import json
+from collections.abc import Callable
+from typing import Any
 
 from fx_tools import (
     calculate_risk,
@@ -21,9 +23,9 @@ from guardrails import (
     wrap_tool_output,
 )
 
-MODEL = "gpt-oss:latest"
+MODEL_UNAVAILABLE = "The trading model is unavailable right now. No order was placed."
 
-tools_map = {
+tools_map: dict[str, Callable[..., Any]] = {
     "get_net_position": get_net_position,
     "get_latest_price": get_latest_price,
     "get_volatility": get_volatility,
@@ -69,9 +71,10 @@ TOOLS = list(tools_map.values())
 
 
 def _default_chat(**kwargs):
-    import ollama
+    from config import Settings
+    from llm import make_chat
 
-    return ollama.chat(**kwargs)
+    return make_chat(Settings.from_env())(**kwargs)
 
 
 def run_agent(user_prompt: str, chat=_default_chat) -> str:
@@ -89,12 +92,15 @@ def run_agent(user_prompt: str, chat=_default_chat) -> str:
     ]
 
     while True:
-        response = chat(
-            model=MODEL,
-            messages=messages,
-            tools=TOOLS,
-            options={"temperature": 0},
-        )
+        try:
+            response = chat(
+                messages=messages,
+                tools=TOOLS,
+                options={"temperature": 0},
+            )
+        except Exception as exc:  # model unreachable after retries, or a client error
+            audit("model_error", error=type(exc).__name__, detail=str(exc))
+            return MODEL_UNAVAILABLE
         assistant = response.message
         messages.append(assistant)
 
@@ -112,7 +118,13 @@ def run_agent(user_prompt: str, chat=_default_chat) -> str:
                     return f"Stopped: {exc}"
                 content = json.dumps({"error": "guardrail", "detail": str(exc)})
             else:
-                result = tools_map[name](**args)
+                try:
+                    result = tools_map[name](**args)
+                except Exception as exc:  # a failing tool must not crash the run or leak a traceback
+                    audit("tool_error", tool=name, args=args, error=type(exc).__name__)
+                    content = json.dumps({"error": "tool_failed", "detail": type(exc).__name__})
+                    messages.append({"role": "tool", "name": name, "content": content})
+                    continue
                 record_observation(name, args, result, state)
                 audit("tool_call", tool=name, args=args, result=result)
                 content = wrap_tool_output(name, result)
